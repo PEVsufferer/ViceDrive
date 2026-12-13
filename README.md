@@ -50,9 +50,9 @@ After a station or track change, a small **NOW PLAYING** banner shows for 5 seco
 
 ## Screenshots
 
-**Dash and radio panel**
+**Car radio panel**
 
-[<img src="docs/screenshots/dash-radio.png" width="830" alt="Dash and radio panel">](docs/screenshots/dash-radio.png)
+[<img src="docs/screenshots/dash-radio.png" width="830" alt="Car radio panel">](docs/screenshots/dash-radio.png)
 
 **Now-playing banner**
 
@@ -62,7 +62,7 @@ After a station or track change, a small **NOW PLAYING** banner shows for 5 seco
 
 [<img src="docs/screenshots/vicesuite-1080p.png" width="900" alt="All four ViceSuite overlays">](docs/screenshots/vicesuite-1080p.png)
 
-The screenshots come from a headless DirectX 12 test host, with the dash in demo mode, not from a game.
+The radio shot is from the game. The other two come from a headless DirectX 12 test host, with the dash in demo mode.
 
 ## Radio
 
@@ -101,7 +101,7 @@ Everything lives in `%LOCALAPPDATA%\ViceSuite\ViceDrive\` (never the game folder
 - Windows x64 and DirectX 12 games only.
 - The dash shows demo data until you supply a telemetry binding for your game; none is shipped.
 - Only ViceDrive's keys are swallowed. A game that reads raw input still sees the panel keys.
-- Tested in a headless DirectX 12 host together with VImenu, ViceCam and ViceMon. It has not been tested in a game yet.
+- Tested in the game together with VImenu, ViceCam and ViceMon. Live speed, RPM and gear need a `[telemetry]` pattern; without one the dash runs its demo drive.
 
 ## Building from Source & Verification
 
