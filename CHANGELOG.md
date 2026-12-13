@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0
+- Automatic live telemetry in the supported game build, with no INI setup and no other plugin. ViceDrive finds the launcher-mapped game image by its PE fingerprint (ASLR-safe), builds the native table and hooks the script tick, chaining with VImenu or ViceCam. It then reads in-vehicle state, speed and lateral G through script natives.
+- `demo_mode=auto` order: your `vehicle_ptr_chain` / `pattern`, then the native bridge, then the demo drive (outside the game only; in the game the badge waits on `NO SIGNAL`).
+- Gear and RPM are estimated from speed when the source has none (6-speed model, reverse from the car's forward velocity).
+- `base_module=@game` starts a pointer chain at the mapped game image, so offsets relative to it work.
+- `speed_scale` applies to native speed too.
+- Unit tests for the source priority, the gear estimate and lateral G.
+
 ## v1.1.0
 - Live vehicle data from a module-relative pointer chain: `base_module`, `vehicle_ptr_chain`, `in_vehicle_offset`, `speed_is_vec3` and `demo_mode=auto|0|1` in `[telemetry]`. Reads are guarded by `VirtualQuery` checks and SEH. The dash badge shows `LIVE`, `ON FOOT`, `NO SIGNAL` or `DEMO`.
 - Spotify in-car radio: Spotify is the last station, with the `[ SPOTIFY ]` badge and Artist — Title on the dash, the radio panel and the banner. It uses Windows media controls, with no key or login. `[` / `]` skip tracks; `Shift+[` / `Shift+]` change station.

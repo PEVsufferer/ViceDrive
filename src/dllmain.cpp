@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dxgi_hook.h"
+#include "telemetry_native.h"
 #include "pev_identity.hpp"
 #include "version.h"
 
@@ -54,6 +55,7 @@ extern "C" __declspec(dllexport) void InitializeASI() {
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&HookThreadProc),
             &pinned);
+        vd::native::Start();  // own thread: scans for the game image, then hooks the script tick
         if (HANDLE thread = CreateThread(nullptr, 0, HookThreadProc, nullptr, 0, nullptr)) {
             CloseHandle(thread);
         }
@@ -98,6 +100,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID /*reserved*/) {
             CloseHandle(thread);
         }
     } else if (reason == DLL_PROCESS_DETACH) {
+        vd::native::ShutdownForProcessExit();
         vd::DxgiHook::ShutdownForProcessExit();
     }
     return TRUE;

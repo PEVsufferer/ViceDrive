@@ -82,6 +82,28 @@ DriveSample DemoDrive::Step(float dt) {
     return s;
 }
 
+void GearEstimate::Update(float kmh, float forwardMps, DriveSample& s) {
+    if (forwardMps < -0.5f) {
+        gear_ = -1;
+    } else if (kmh < 1.0f) {
+        gear_ = 0;
+    } else {
+        gear_ = std::max(gear_, 1);
+        while (gear_ < kTopGear && kmh >= kGearTopKmh[gear_] * 0.95f) {
+            ++gear_;
+        }
+        while (gear_ > 1 && kmh < kGearTopKmh[gear_ - 1] * 0.6f) {
+            --gear_;
+        }
+    }
+    s.gear = gear_;
+    if (gear_ > 0) {
+        s.rpm = std::clamp(0.18f + 0.82f * kmh / kGearTopKmh[gear_], 0.0f, 1.0f);
+    } else {
+        s.rpm = std::clamp(0.12f + (gear_ < 0 ? kmh / 40.0f : 0.0f), 0.0f, 1.0f);
+    }
+}
+
 void LaunchTimer::Update(float speedKmh, double nowSec, float targetKmh) {
     switch (state_) {
         case State::Idle:

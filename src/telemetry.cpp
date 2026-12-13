@@ -75,8 +75,28 @@ void VehicleFeed::Configure(const TelemetryBinding& binding) {
     state_ = binding.UseDemo() ? FeedState::Demo : FeedState::NoSignal;
 }
 
-bool VehicleFeed::Resolve() {
+float LateralG(const float prevVel[3], const float vel[3], const float fwd[3], float dt) {
+    if (!(dt > 0.0f)) {
+        return 0.0f;
+    }
+    const float rx = fwd[1];
+    const float ry = -fwd[0];
+    const float len = std::sqrt(rx * rx + ry * ry);
+    if (!(len > 1e-4f)) {
+        return 0.0f;  // pointing straight up or down: no meaningful "right"
+    }
+    const float ax = (vel[0] - prevVel[0]) / dt;
+    const float ay = (vel[1] - prevVel[1]) / dt;
+    const float g = (ax * rx + ay * ry) / len / 9.81f;
+    return std::isfinite(g) ? std::clamp(g, -3.0f, 3.0f) : 0.0f;
+}
+
+bool VehicleFeed::Resolve(uint64_t gameBase) {
     if (!binding_.vehicleChain.empty()) {
+        if (binding_.baseModule == "@game") {
+            base_ = static_cast<uintptr_t>(gameBase);  // the launcher-mapped game image (ASLR-safe)
+            return base_ != 0;
+        }
         const HMODULE m = binding_.baseModule.empty() ? GetModuleHandleW(nullptr) : GetModuleHandleA(binding_.baseModule.c_str());
         base_ = reinterpret_cast<uintptr_t>(m);
         return base_ != 0;
@@ -141,14 +161,55 @@ bool VehicleFeed::ReadVehicle(uintptr_t v, DriveSample& out) const {
     return true;
 }
 
-DriveSample VehicleFeed::Step(float dt) {
-    if (binding_.UseDemo()) {
+DriveSample VehicleFeed::Step(float dt, const NativeReading& native) {
+    if (binding_.demoMode == DemoMode::On) {
         state_ = FeedState::Demo;
         return demo_.Step(dt);
     }
+    if (binding_.Configured()) {
+        return StepMemory(dt, native.imageBase);
+    }
+    if (native.attached) {
+        return StepNative(dt, native);
+    }
+    if (binding_.demoMode == DemoMode::Auto && !native.gamePresent) {
+        state_ = FeedState::Demo;
+        return demo_.Step(dt);
+    }
+    state_ = FeedState::NoSignal;  // in the game, waiting for the script hook (or demo_mode=0)
+    lastKmh_ = 0.0f;
+    gearbox_.Reset();
+    return {};
+}
+
+DriveSample VehicleFeed::StepNative(float dt, const NativeReading& native) {
+    if (!native.inVehicle) {
+        state_ = FeedState::OnFoot;
+        lastKmh_ = 0.0f;
+        gearbox_.Reset();
+        return {};
+    }
+    DriveSample s;
+    const float kmh = native.speedMps * std::fabs(binding_.speedScale);
+    s.speedKmh = std::isfinite(kmh) ? std::clamp(kmh, 0.0f, 999.0f) : 0.0f;
+    gearbox_.Update(s.speedKmh, native.forwardMps, s);
+    s.latG = std::isfinite(native.latG) ? std::clamp(native.latG, -3.0f, 3.0f) : 0.0f;
+    state_ = FeedState::Live;
+    return Finish(s, dt);
+}
+
+DriveSample VehicleFeed::Finish(DriveSample s, float dt) {
+    if (dt > 0.0f) {
+        s.lonG = std::clamp((s.speedKmh - lastKmh_) / 3.6f / dt / 9.81f, -3.0f, 3.0f);
+    }
+    lastKmh_ = s.speedKmh;
+    return s;
+}
+
+DriveSample VehicleFeed::StepMemory(float dt, uint64_t gameBase) {
     if (!base_ && GetTickCount64() >= nextResolve_) {
         nextResolve_ = GetTickCount64() + 5000;  // the host may still be loading / unpacking: try again later
-        Resolve();
+        Resolve(gameBase);
     }
     DriveSample s;
     const uintptr_t v = base_ ? ResolveChain(base_, binding_.vehicleChain.empty() ? patternChain_ : binding_.vehicleChain) : 0;
@@ -158,11 +219,7 @@ DriveSample VehicleFeed::Step(float dt) {
         state_ = FeedState::OnFoot;
     } else {
         state_ = FeedState::Live;
-        if (dt > 0.0f) {
-            s.lonG = std::clamp((s.speedKmh - lastKmh_) / 3.6f / dt / 9.81f, -3.0f, 3.0f);
-        }
-        lastKmh_ = s.speedKmh;
-        return s;
+        return Finish(s, dt);
     }
     lastKmh_ = 0.0f;
     return {};

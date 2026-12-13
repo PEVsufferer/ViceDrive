@@ -33,6 +33,17 @@ private:
     int gear_ = 0;
 };
 
+// Gear and RPM from speed alone, with the demo's ratios and shift hysteresis, for feeds that have
+// no gear or RPM of their own. shortcut: a fixed 6-speed model, replace with real values when a verified native or offset exists.
+class GearEstimate {
+public:
+    void Update(float kmh, float forwardMps, DriveSample& s);
+    void Reset() { gear_ = 0; }
+
+private:
+    int gear_ = 0;
+};
+
 // 0-100 km/h (or 0-60 mph): armed at a standstill, runs from the first movement, stops at the target.
 class LaunchTimer {
 public:

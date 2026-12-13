@@ -70,7 +70,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 3. VISE (`letilav0/VISE`)
 
-The plugin ABI header `third_party/vise/vise.h`, used for the `vise_plugin_init` export.
+The plugin ABI and SDK headers in `third_party/vise/` (the `vise_plugin_init` export, native hashes and game wrappers), and the standalone native bridge in `src/rage/` (game-image fingerprint scan, `.pdata` native-handler discovery, guarded native invocation and the script-tick hook and scheduler), adapted via VImenu.
 
 ```
 MIT License

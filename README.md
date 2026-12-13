@@ -13,6 +13,7 @@ In-vehicle digital dash and custom car radio for DirectX 12 games, in one `.asi`
 - **Digital dash** (bottom-left): magenta digital speedometer (`KM/H` or `MPH`), sky-blue-to-magenta RPM bar with a redline, gear (`R`, `N`, `1`–`6`), G-force dot meter, and a `0–100 km/h` (`0–60 mph`) launch timer with your best time.
 - **Car radio** (`F8`): plays HTTP/HTTPS streams from `stations.json` and your own `.mp3`, `.wav`, `.ogg` and `.flac` files from `playlists\`. It has a station switcher, live spectrum bars, a volume slider, mute, and an optional auto-pause when the game loses focus. Six synthwave and retrowave stations are preset.
 - **Spotify in-car radio** (v1.1): a running Spotify app appears as the last station, `[ SPOTIFY ]`, with the live **Artist — Title** on the dash, the radio panel and the NOW PLAYING banner. `[` / `]` skip tracks. With `spotify_car_sync=1`, Spotify plays when you get in a car and pauses when you get out or tab away. No API key or login is needed.
+- **Automatic live telemetry** (v1.2): in the supported game build, ViceDrive finds the game image on its own (ASLR-safe, by its PE fingerprint) and reads speed, in-vehicle state and lateral G through the game's script natives. It needs no setup and no other plugin.
 - **Live vehicle data** (v1.1): a module-relative pointer chain in `ViceDrive.ini` drives speed, RPM, gear and the in-vehicle state. Every read is guarded, so a bad pointer never crashes the game.
 
 ## Installation
@@ -90,12 +91,18 @@ ViceDrive reads Spotify (the desktop app or the Microsoft Store app) through Win
 
 ## Live vehicle data
 
-Out of the box the dash runs a **demo drive** and shows `[ DEMO ]`. To bind it to a game's vehicle data, fill in `[telemetry]` in `ViceDrive.ini`:
+With `demo_mode=auto` (the default) the dash picks its source in this order:
+
+1. A `vehicle_ptr_chain` (or v1.0 `pattern`) in `[telemetry]`, if you set one.
+2. The **native bridge**, in the supported game build (the one VImenu and ViceCam attach to). ViceDrive scans for the game image by its PE fingerprint, so ASLR doesn't matter. It hooks the script tick (chaining with VImenu or ViceCam if they are loaded) and on each tick calls `PLAYER_PED_ID`, `IS_PED_IN_ANY_VEHICLE`, `GET_VEHICLE_PED_IS_USING`, `GET_ENTITY_SPEED`, `GET_ENTITY_SPEED_VECTOR`, `GET_ENTITY_VELOCITY` and `GET_ENTITY_FORWARD_VECTOR`. Speed is `GET_ENTITY_SPEED * speed_scale` (3.6 = km/h). Lateral G comes from the velocity change projected on the car's right-hand side. The game has no verified native or offset for gear or RPM, so both are **estimated from speed** with a 6-speed model; reversing shows `R`.
+3. The **demo drive** `[ DEMO ]`, only outside the game (test hosts). In the game, before the hook is ticking, the badge reads `[ NO SIGNAL ]`; it never shows fake data.
+
+`demo_mode=1` always shows the demo; `demo_mode=0` never does. To use your own offsets, fill in `[telemetry]` in `ViceDrive.ini`:
 
 | Key | Meaning |
 | :--- | :--- |
 | `demo_mode` | `auto` (default): demo only when nothing is configured. `1`: always demo. `0`: never demo |
-| `base_module` | Module the chain starts from, e.g. `game.exe` or `engine.dll`. Empty = the main executable |
+| `base_module` | Module the chain starts from, e.g. `game.exe` or `engine.dll`. Empty = the main executable. `@game` = the launcher-mapped game image the native bridge found, for Cheat Engine offsets taken relative to it |
 | `vehicle_ptr_chain` | Offsets from the module base: `v = base`, then `v = *(v + offset)` for each one. Example: `0x3A1B2C8, 0x10` reads `*(*(base + 0x3A1B2C8) + 0x10)`, the player's vehicle |
 | `in_vehicle_offset` | Byte in the vehicle, non-zero = driving. `-1` (default): a non-null vehicle pointer is enough |
 | `speed_offset`, `speed_scale`, `speed_is_vec3` | Float speed in m/s and the scale to km/h (`3.6`). With `speed_is_vec3=1`, three floats (a velocity) whose length is the speed |
@@ -109,7 +116,7 @@ The dash badge shows the state:
 | :--- | :--- |
 | `[ LIVE ]` | In a vehicle, live data |
 | `[ ON FOOT ]` | Bound, but the vehicle pointer is null or unreadable, or the in-vehicle byte is 0 |
-| `[ NO SIGNAL ]` | `base_module` (or the pattern) isn't loaded yet; retried every 5 seconds |
+| `[ NO SIGNAL ]` | `base_module` (or the pattern) isn't loaded yet, retried every 5 seconds; or in the game, waiting for the native bridge |
 | `[ DEMO ]` | The built-in demo drive |
 
 Every read checks the memory with `VirtualQuery` (committed, readable, no guard page) and runs under an SEH guard, so a stale or garbage pointer reads as "on foot" instead of crashing. Longitudinal G is computed from the speed.
@@ -127,9 +134,10 @@ Everything lives in `%LOCALAPPDATA%\ViceSuite\ViceDrive\` (never the game folder
 ## Limits
 
 - Windows x64 and DirectX 12 games only.
-- The dash shows demo data until you supply a telemetry binding for your game; none is shipped. Offsets change with game updates.
+- Automatic telemetry covers one game build (matched by image size and timestamp). Other builds and other games need a `[telemetry]` binding, and offsets change with game updates.
+- In native mode, gear and RPM are estimated from speed, not read from the car; set a `vehicle_ptr_chain` (with `base_module=@game`) plus `rpm_offset` / `gear_offset` for real values.
 - Only ViceDrive's keys are swallowed. A game that reads raw input still sees the panel keys.
-- Tested in the game together with VImenu, ViceCam and ViceMon. The v1.1 pointer chain and Spotify mode are covered by unit tests and the headless test host, not yet in the game.
+- Tested in the game together with VImenu, ViceCam and ViceMon. The v1.1 pointer chain, Spotify mode and the v1.2 native bridge are covered by unit tests and the headless test host, not yet in the game.
 - Spotify mode needs the Spotify app; the browser player isn't detected. Cabin EQ adds a little latency to the low end it adds (tens of milliseconds) and needs Windows 10 2004 or later.
 
 ## Building from Source & Verification

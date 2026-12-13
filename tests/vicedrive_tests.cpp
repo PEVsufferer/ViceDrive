@@ -355,7 +355,81 @@ void TestVehicleFeed() {
     feed.Configure(b);
     feed.Step(0.016f);
     CHECK(feed.State() == vd::FeedState::NoSignal);
+
+    b.baseModule = "@game";  // the chain starts at the launcher-mapped image the native bridge found
+    feed.Configure(b);
+    vd::NativeReading game;
+    game.gamePresent = true;
+    game.imageBase = base;
+    car.driving = 1;
+    g_playerVehicle = &car;
+    s = feed.Step(0.016f, game);
+    CHECK(feed.State() == vd::FeedState::Live && s.gear == 3);
     g_playerVehicle = nullptr;
+}
+
+void TestNativeFeed() {
+    vd::TelemetryBinding none;  // demo_mode=auto, no chain
+    vd::VehicleFeed feed;
+    feed.Configure(none);
+    vd::NativeReading r;
+    feed.Step(0.016f, r);
+    CHECK(feed.State() == vd::FeedState::Demo);  // a test host: no game image in the process
+    r.gamePresent = true;
+    feed.Step(0.016f, r);
+    CHECK(feed.State() == vd::FeedState::NoSignal);  // the game, hook not ticking yet: never fake data in-game
+    r.attached = true;
+    feed.Step(0.016f, r);
+    CHECK(feed.State() == vd::FeedState::OnFoot && !feed.InVehicle());
+    r.inVehicle = true;
+    r.speedMps = 25.0f;  // 90 km/h
+    r.forwardMps = 25.0f;
+    r.latG = 0.4f;
+    vd::DriveSample s = feed.Step(0.016f, r);
+    CHECK(feed.State() == vd::FeedState::Live && feed.InVehicle());
+    CHECK(std::fabs(s.speedKmh - 90.0f) < 1e-3f && s.gear == 3 && s.rpm > 0.5f && s.rpm <= 1.0f);
+    CHECK(std::fabs(s.latG - 0.4f) < 1e-6f);
+    r.forwardMps = -2.0f;
+    r.speedMps = 2.0f;
+    s = feed.Step(0.016f, r);
+    CHECK(s.gear == -1);
+    none.speedScale = 2.237f;  // speed_scale still applies (m/s -> mph)
+    feed.Configure(none);
+    r.forwardMps = r.speedMps = 10.0f;
+    s = feed.Step(0.016f, r);
+    CHECK(std::fabs(s.speedKmh - 22.37f) < 1e-3f);
+    none.demoMode = vd::DemoMode::On;  // demo_mode=1 wins even in-game
+    feed.Configure(none);
+    feed.Step(0.016f, r);
+    CHECK(feed.State() == vd::FeedState::Demo);
+}
+
+void TestGearEstimate() {
+    vd::GearEstimate g;
+    vd::DriveSample s;
+    g.Update(0.0f, 0.0f, s);
+    CHECK(s.gear == 0);
+    for (float kmh = 1.0f; kmh <= 200.0f; kmh += 1.0f) {  // climbs through the gears, never down
+        const int before = s.gear;
+        g.Update(kmh, kmh / 3.6f, s);
+        CHECK(s.gear >= before && s.rpm >= 0.0f && s.rpm <= 1.0f);
+    }
+    CHECK(s.gear == vd::kTopGear);
+    g.Update(150.0f, 150.0f / 3.6f, s);  // hysteresis: a small drop keeps the gear
+    CHECK(s.gear == vd::kTopGear);
+    g.Update(30.0f, 30.0f / 3.6f, s);
+    CHECK(s.gear == 1 || s.gear == 2);
+}
+
+void TestLateralG() {
+    const float fwd[3] = { 0.0f, 1.0f, 0.0f };  // facing +y: right is +x
+    const float v0[3] = { 0.0f, 20.0f, 0.0f };
+    const float v1[3] = { 0.981f, 20.0f, 0.0f };  // +0.981 m/s sideways in 0.1 s = 1 G
+    CHECK(std::fabs(vd::LateralG(v0, v1, fwd, 0.1f) - 1.0f) < 1e-3f);
+    const float v2[3] = { 0.0f, 21.0f, 0.0f };  // pure acceleration along the car: no lateral G
+    CHECK(std::fabs(vd::LateralG(v0, v2, fwd, 0.1f)) < 1e-6f);
+    const float up[3] = { 0.0f, 0.0f, 1.0f };
+    CHECK(vd::LateralG(v0, v1, up, 0.1f) == 0.0f && vd::LateralG(v0, v1, fwd, 0.0f) == 0.0f);
 }
 
 void TestCarSync() {
@@ -413,6 +487,9 @@ int main() {
     TestChain();
     TestSafeRead();
     TestVehicleFeed();
+    TestNativeFeed();
+    TestGearEstimate();
+    TestLateralG();
     TestCarSync();
     TestFormatTrack();
     TestLowPass();

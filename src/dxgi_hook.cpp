@@ -5,7 +5,7 @@
 #include "input.h"
 #include "overlay.h"
 #include "radio.h"
-#include "telemetry.h"
+#include "telemetry_native.h"
 #include "spotify.h"
 #include "vicesuite.h"
 
@@ -327,7 +327,7 @@ void StepDash() {
     }
     g_lastQpc = now;
     dt = std::clamp(dt, 0.0f, 0.1f);  // a hitch or a pause never teleports the demo car
-    g_dash.sample = g_feed.Step(dt);
+    g_dash.sample = g_feed.Step(dt, native::Get());
     g_dash.live = g_feed.Live();
     g_dash.feed = g_feed.State();
     g_dash.now = static_cast<double>(now.QuadPart) / static_cast<double>(g_qpcFreq.QuadPart);

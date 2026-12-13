@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
 
-project(ViceDrive VERSION 1.1.0 LANGUAGES C CXX)
+project(ViceDrive VERSION 1.2.0 LANGUAGES C CXX)
 
 # One version source: project(VERSION) (+ prerelease suffix) -> build/gen/version.h, used by code, version.rc and packaging.
 set(VICEDRIVE_VERSION_SUFFIX "")
@@ -69,6 +69,16 @@ target_compile_definitions(vicedrive_core PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX UN
 
 add_library(ViceDrive SHARED
     src/dllmain.cpp
+    src/telemetry_native.h
+    src/telemetry_native.cpp
+    src/rage/vise_sdk.h
+    src/rage/fault_guard.h
+    src/rage/fault_guard.cpp
+    src/rage/inline_hook.h
+    src/rage/inline_hook.cpp
+    src/rage/script_scheduler.h
+    src/rage/rage_runtime.h
+    src/rage/rage_runtime.cpp
     src/spotify.h
     src/spotify.cpp
     src/radio.h
@@ -93,7 +103,7 @@ target_include_directories(ViceDrive PRIVATE third_party/vise)
 
 if(MSVC)
     target_compile_options(vicedrive_core PRIVATE /W4 /WX /permissive- /EHsc)
-    target_compile_options(ViceDrive PRIVATE /W4 /WX /permissive- /EHsc)
+    target_compile_options(ViceDrive PRIVATE /W4 /WX /permissive- /EHsc /utf-8)
     # Loaded at process start: don't pull Direct3D or Media Foundation in before the host does.
     target_link_options(ViceDrive PRIVATE /DELAYLOAD:d3d12.dll /DELAYLOAD:dxgi.dll /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll /DELAYLOAD:mmdevapi.dll)
 endif()
