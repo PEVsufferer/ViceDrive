@@ -4,6 +4,7 @@
 #include "config.h"
 #include "drive.h"
 #include "radio.h"
+#include "telemetry.h"
 
 #include <cstdint>
 
@@ -14,6 +15,7 @@ struct DashView {
     LaunchTimer timer;
     double now = 0.0;
     bool live = false;
+    FeedState feed = FeedState::Demo;
 };
 
 void InitOverlayStyle();

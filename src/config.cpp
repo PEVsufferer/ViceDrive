@@ -95,9 +95,17 @@ void WriteDefault(const std::filesystem::path& iniPath) {
          "station=0             ; 0-based: 0 = first station, then playlists\r\n"
          "autoplay=0            ; 1 = start playing at launch\r\n"
          "pause_on_focus_loss=1\r\n"
+         "spotify_car_sync=0    ; 1 = with the Spotify station selected: play in a vehicle, pause on foot\r\n"
+         "spotify_cabin_eq=0    ; 1 = add low-end warmth to Spotify through ViceDrive's output\r\n"
          "\r\n"
-         "; Bind the dash to live vehicle data. Leave pattern empty for the built-in demo drive.\r\n"
+         "; Bind the dash to live vehicle data. With no vehicle_ptr_chain and no pattern the dash runs a demo drive.\r\n"
          "[telemetry]\r\n"
+         "demo_mode=auto        ; auto = demo only when nothing is configured, 1 = always demo, 0 = never\r\n"
+         "base_module=          ; module the chain starts from, empty = the game exe\r\n"
+         "vehicle_ptr_chain=    ; e.g. 0x3A1B2C8, 0x10: *(module + 0x3A1B2C8), then *(that + 0x10) = vehicle\r\n"
+         "in_vehicle_offset=-1  ; byte in the vehicle, != 0 = driving; -1 = a non-null vehicle is enough\r\n"
+         "speed_is_vec3=0       ; 1 = speed_offset holds a float3 velocity\r\n"
+         "; v1.0 alternative to vehicle_ptr_chain: find the global by signature.\r\n"
          "pattern=\r\n"
          "rip_offset=-1         ; offset of a RIP-relative disp32 inside the match, -1 = use the match address\r\n"
          "instr_len=0\r\n"
@@ -155,8 +163,17 @@ Config LoadOrCreateConfig(const std::filesystem::path& iniPath) {
     c.station = static_cast<int>(std::max(0LL, ReadInt(ini, kRadio, L"station", 0)));
     c.autoplay = ReadBool(ini, kRadio, L"autoplay", false);
     c.pauseOnFocusLoss = ReadBool(ini, kRadio, L"pause_on_focus_loss", true);
+    c.spotifyCarSync = ReadBool(ini, kRadio, L"spotify_car_sync", false);
+    c.spotifyCabinEq = ReadBool(ini, kRadio, L"spotify_cabin_eq", false);
 
     TelemetryBinding& t = c.telemetry;
+    t.baseModule = Narrow(ReadStr(ini, kTel, L"base_module"));
+    t.vehicleChain = ParseOffsetList(Narrow(ReadStr(ini, kTel, L"vehicle_ptr_chain")));
+    t.speedIsVec3 = ReadBool(ini, kTel, L"speed_is_vec3", false);
+    t.inVehicleOffset = static_cast<int>(ReadInt(ini, kTel, L"in_vehicle_offset", -1));
+    std::wstring demo = ReadStr(ini, kTel, L"demo_mode", L"auto");
+    std::transform(demo.begin(), demo.end(), demo.begin(), towlower);
+    t.demoMode = demo == L"1" || demo == L"on" ? DemoMode::On : demo == L"0" || demo == L"off" ? DemoMode::Off : DemoMode::Auto;
     t.pattern = Narrow(ReadStr(ini, kTel, L"pattern"));
     t.ripOffset = static_cast<int>(ReadInt(ini, kTel, L"rip_offset", -1));
     t.instrLen = static_cast<int>(ReadInt(ini, kTel, L"instr_len", 0));

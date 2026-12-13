@@ -12,6 +12,8 @@ In-vehicle digital dash and custom car radio for DirectX 12 games, in one `.asi`
 
 - **Digital dash** (bottom-left): magenta digital speedometer (`KM/H` or `MPH`), sky-blue-to-magenta RPM bar with a redline, gear (`R`, `N`, `1`–`6`), G-force dot meter, and a `0–100 km/h` (`0–60 mph`) launch timer with your best time.
 - **Car radio** (`F8`): plays HTTP/HTTPS streams from `stations.json` and your own `.mp3`, `.wav`, `.ogg` and `.flac` files from `playlists\`. It has a station switcher, live spectrum bars, a volume slider, mute, and an optional auto-pause when the game loses focus. Six synthwave and retrowave stations are preset.
+- **Spotify in-car radio** (v1.1): a running Spotify app appears as the last station, `[ SPOTIFY ]`, with the live **Artist — Title** on the dash, the radio panel and the NOW PLAYING banner. `[` / `]` skip tracks. With `spotify_car_sync=1`, Spotify plays when you get in a car and pauses when you get out or tab away. No API key or login is needed.
+- **Live vehicle data** (v1.1): a module-relative pointer chain in `ViceDrive.ini` drives speed, RPM, gear and the in-vehicle state. Every read is guarded, so a bad pointer never crashes the game.
 
 ## Installation
 
@@ -40,6 +42,7 @@ In-game hotkeys (the game window must have focus):
 | `F8` | Open or close the radio panel |
 | `Shift+F8` | Show or hide the dash |
 | `[` / `]` or mouse wheel | Previous / next station (panel open) |
+| `[` / `]` on the Spotify station | Previous / next Spotify track; `Shift+[` / `Shift+]` or the wheel change station |
 | `,` / `.` | Volume down / up (panel open) |
 | `\` | Mute (panel open) |
 | `'` | Radio power on / off (panel open) |
@@ -53,6 +56,10 @@ After a station or track change, a small **NOW PLAYING** banner shows for 5 seco
 **Car radio panel**
 
 [<img src="docs/screenshots/dash-radio.png" width="830" alt="Car radio panel">](docs/screenshots/dash-radio.png)
+
+**Spotify in-car radio with live vehicle data** (headless test host)
+
+[<img src="docs/screenshots/spotify-mode.png" width="830" alt="Spotify station with live telemetry">](docs/screenshots/spotify-mode.png)
 
 **Now-playing banner**
 
@@ -72,21 +79,42 @@ The radio shot is from the game. The other two come from a headless DirectX 12 t
 - A dropped stream reconnects by itself. Stream titles are shown as `LIVE STREAM` (ICY song titles are not read).
 - With `pause_on_focus_loss=1` (the default) the radio pauses while you are tabbed out.
 
+## Spotify in-car radio
+
+ViceDrive reads Spotify (the desktop app or the Microsoft Store app) through Windows' media controls, the same ones the volume flyout uses, so no Spotify account link, API key or login is needed. Spotify still plays through its own app; ViceDrive shows and steers it.
+
+- **Station:** `Spotify` is always the last station. Tune to it with `[` / `]` or the wheel. If Spotify isn't running, it shows `SPOTIFY NOT RUNNING`.
+- **Track keys:** while it's tuned, `[` / `]` skip tracks; `Shift+[` / `Shift+]` change station.
+- **Car sync** (`spotify_car_sync=1` under `[radio]`): with the Spotify station tuned and the radio on, Spotify resumes when you enter a vehicle and pauses when you leave it or the game loses focus. If the pause command is refused, ViceDrive mutes Spotify's audio session instead and unmutes it when you get back in. In demo mode, the demo car counts as "in a vehicle".
+- **Cabin EQ** (`spotify_cabin_eq=1`): captures Spotify's audio with Windows process loopback (Windows 10 2004 or later) and plays a low-passed copy (below about 120 Hz) through ViceDrive's output, adding low-end warmth. If loopback is unavailable, it silently stays off; track info, keys and car sync still work. The badge detail shows `CABIN EQ` while it runs.
+
 ## Live vehicle data
 
 Out of the box the dash runs a **demo drive** and shows `[ DEMO ]`. To bind it to a game's vehicle data, fill in `[telemetry]` in `ViceDrive.ini`:
 
 | Key | Meaning |
 | :--- | :--- |
-| `pattern` | Byte pattern in the main module's code, e.g. `48 8B 05 ?? ?? ?? ?? 48 85 C0` |
-| `rip_offset` / `instr_len` | Resolve a RIP-relative address: offset of the `disp32` in the match and the instruction length. `-1` uses the match address itself |
-| `chain` | Pointer offsets followed from there, e.g. `0x0, 0x28` |
-| `speed_offset`, `speed_scale` | Float speed in m/s, and the scale to km/h (`3.6`) |
+| `demo_mode` | `auto` (default): demo only when nothing is configured. `1`: always demo. `0`: never demo |
+| `base_module` | Module the chain starts from, e.g. `game.exe` or `engine.dll`. Empty = the main executable |
+| `vehicle_ptr_chain` | Offsets from the module base: `v = base`, then `v = *(v + offset)` for each one. Example: `0x3A1B2C8, 0x10` reads `*(*(base + 0x3A1B2C8) + 0x10)`, the player's vehicle |
+| `in_vehicle_offset` | Byte in the vehicle, non-zero = driving. `-1` (default): a non-null vehicle pointer is enough |
+| `speed_offset`, `speed_scale`, `speed_is_vec3` | Float speed in m/s and the scale to km/h (`3.6`). With `speed_is_vec3=1`, three floats (a velocity) whose length is the speed |
 | `rpm_offset` | Float 0..1 |
 | `gear_offset`, `gear_bias` | Signed byte gear, and the value added to it (`-1` if the game stores reverse as 0) |
 | `latg_offset` | Float lateral G |
 
-When the pattern resolves, the badge switches to `[ LIVE ]`. Reads are guarded, so a bad binding falls back to the demo instead of crashing. The pattern is re-resolved every 5 seconds until it matches. Longitudinal G is computed from the speed.
+The dash badge shows the state:
+
+| Badge | Meaning |
+| :--- | :--- |
+| `[ LIVE ]` | In a vehicle, live data |
+| `[ ON FOOT ]` | Bound, but the vehicle pointer is null or unreadable, or the in-vehicle byte is 0 |
+| `[ NO SIGNAL ]` | `base_module` (or the pattern) isn't loaded yet; retried every 5 seconds |
+| `[ DEMO ]` | The built-in demo drive |
+
+Every read checks the memory with `VirtualQuery` (committed, readable, no guard page) and runs under an SEH guard, so a stale or garbage pointer reads as "on foot" instead of crashing. Longitudinal G is computed from the speed.
+
+The v1.0 signature binding still works instead of `vehicle_ptr_chain`: `pattern` (bytes in the main module's code, `??` wildcards), `rip_offset` / `instr_len` (resolve a RIP-relative `disp32`, `-1` uses the match itself) and `chain` (offsets from the global it finds).
 
 ## Where Files Are Saved
 
@@ -99,9 +127,10 @@ Everything lives in `%LOCALAPPDATA%\ViceSuite\ViceDrive\` (never the game folder
 ## Limits
 
 - Windows x64 and DirectX 12 games only.
-- The dash shows demo data until you supply a telemetry binding for your game; none is shipped.
+- The dash shows demo data until you supply a telemetry binding for your game; none is shipped. Offsets change with game updates.
 - Only ViceDrive's keys are swallowed. A game that reads raw input still sees the panel keys.
-- Tested in the game together with VImenu, ViceCam and ViceMon. Live speed, RPM and gear need a `[telemetry]` pattern; without one the dash runs its demo drive.
+- Tested in the game together with VImenu, ViceCam and ViceMon. The v1.1 pointer chain and Spotify mode are covered by unit tests and the headless test host, not yet in the game.
+- Spotify mode needs the Spotify app; the browser player isn't detected. Cabin EQ adds a little latency to the low end it adds (tens of milliseconds) and needs Windows 10 2004 or later.
 
 ## Building from Source & Verification
 

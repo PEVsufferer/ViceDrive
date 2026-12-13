@@ -283,4 +283,48 @@ std::array<float, kBands> ComputeBands(const float* mono, float sampleRate) {
     return bands;
 }
 
+std::string FormatTrack(std::string_view artist, std::string_view title) {
+    const auto trim = [](std::string_view v) {
+        while (!v.empty() && static_cast<unsigned char>(v.front()) <= ' ') {
+            v.remove_prefix(1);
+        }
+        while (!v.empty() && static_cast<unsigned char>(v.back()) <= ' ') {
+            v.remove_suffix(1);
+        }
+        return v;
+    };
+    artist = trim(artist);
+    title = trim(title);
+    if (artist.empty() || title.empty()) {
+        return std::string(artist.empty() ? title : artist);
+    }
+    return std::string(artist) + " \xE2\x80\x94 " + std::string(title);
+}
+
+CarSync::Action CarSync::Update(bool enabled, bool spotifySelected, bool inVehicle, bool focused) {
+    if (!enabled) {
+        active_ = false;  // turning sync off leaves Spotify as it is
+        return Action::None;
+    }
+    const bool now = spotifySelected && inVehicle && focused;
+    if (now == active_) {
+        return Action::None;
+    }
+    active_ = now;
+    return now ? Action::Resume : Action::Pause;
+}
+
+void LowPass::Set(float cutoffHz, float sampleRate) {
+    const float w = 2.0f * 3.14159265f * std::clamp(cutoffHz, 10.0f, sampleRate * 0.45f) / sampleRate;
+    const float alpha = std::sin(w) / (2.0f * 0.70710678f);
+    const float c = std::cos(w);
+    const float a0 = 1.0f + alpha;
+    b0 = (1.0f - c) * 0.5f / a0;
+    b1 = (1.0f - c) / a0;
+    b2 = b0;
+    a1 = -2.0f * c / a0;
+    a2 = (1.0f - alpha) / a0;
+    z1 = z2 = 0.0f;
+}
+
 } // namespace vd

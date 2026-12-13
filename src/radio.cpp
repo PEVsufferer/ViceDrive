@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "radio.h"
+#include "spotify.h"
 
 #include <Windows.h>
 #include <audioclient.h>
@@ -32,6 +33,7 @@ struct Source {
     std::string name, detail;
     std::wstring url;                            // stream
     std::vector<std::filesystem::path> tracks;   // playlist
+    bool isSpotify = false;
 };
 
 std::mutex g_mutex;              // guards g_status and the requests below
@@ -87,6 +89,7 @@ void LoadSources(const std::filesystem::path& dataDir) {
     for (Playlist& p : ScanPlaylists(dataDir / L"playlists")) {
         g_sources.push_back({ false, p.name, "Playlist", {}, std::move(p.tracks) });
     }
+    g_sources.push_back({ false, "Spotify", "Spotify", {}, {}, true });
 }
 
 void SetState(State st, const std::string& error = {}) {
@@ -304,9 +307,13 @@ void Announce(const Source& src, int index, size_t track) {
     std::lock_guard lock(g_mutex);
     g_status.source = src.name;
     g_status.isStream = src.isStream;
+    g_status.isSpotify = src.isSpotify;
     g_status.index = index;
     g_status.count = static_cast<int>(g_sources.size());
-    if (src.isStream) {
+    if (src.isSpotify) {
+        g_status.detail = "SPOTIFY";
+        g_status.title.clear();
+    } else if (src.isStream) {
         g_status.detail = src.detail;
         g_status.title = "LIVE STREAM";  // shortcut: ICY stream titles aren't parsed, add a metadata reader when wanted
     } else {
@@ -348,6 +355,24 @@ DWORD WINAPI ThreadProc(LPVOID) {
             trackFailures = 0;
             retryAt = 0;
             Announce(src, want, 0);
+        }
+        if (src.isSpotify) {
+            pl.CloseAll();  // Spotify plays through its own process; car sync handles focus and vehicles
+            const spotify::Snapshot sp = spotify::Get();
+            {
+                std::lock_guard lock(g_mutex);
+                g_status.state = !sp.running ? State::Error : sp.playing ? State::Playing : State::Paused;
+                g_status.error = sp.running ? "" : "SPOTIFY NOT RUNNING";
+                g_status.title = FormatTrack(sp.artist, sp.title);
+                if (g_status.title.empty()) {
+                    g_status.title = "NOTHING PLAYING";
+                }
+                g_status.detail = !sp.running ? "" : !sp.playing ? "PAUSED" : sp.cabinEq ? "CABIN EQ" : "PLAYING";
+                g_status.bands = {};
+                g_status.changeTick = std::max(g_status.changeTick, sp.changeTick);  // a new track brings the banner up
+            }
+            WaitForSingleObject(g_wake, 200);
+            continue;
         }
         if (paused) {
             // A live stream can't wait: drop it and reconnect on resume. A file keeps its place.
@@ -427,6 +452,7 @@ void Start(const std::filesystem::path& dataDir, float volume, bool muted, int i
             if (n > 0) {
                 g_status.source = g_sources[static_cast<size_t>(g_wantIndex)].name;
                 g_status.detail = g_sources[static_cast<size_t>(g_wantIndex)].detail;
+                g_status.isSpotify = g_sources[static_cast<size_t>(g_wantIndex)].isSpotify;
             }
         }
         g_volume = std::clamp(volume, 0.0f, 1.0f);
@@ -464,6 +490,7 @@ void Step(int dir) {
         g_status.index = g_wantIndex;
         g_status.source = g_sources[static_cast<size_t>(g_wantIndex)].name;
         g_status.detail = g_sources[static_cast<size_t>(g_wantIndex)].detail;
+        g_status.isSpotify = g_sources[static_cast<size_t>(g_wantIndex)].isSpotify;
         g_status.changeTick = GetTickCount64();
     }
     Kick();
@@ -486,6 +513,11 @@ void SetFocusPaused(bool paused) {
         g_focusPaused = paused;
     }
     Kick();
+}
+
+bool SpotifySelected() {
+    std::lock_guard lock(g_mutex);
+    return g_wantPower && !g_sources.empty() && g_sources[static_cast<size_t>(g_wantIndex)].isSpotify;
 }
 
 Status Snapshot() {

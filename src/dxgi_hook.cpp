@@ -6,6 +6,7 @@
 #include "overlay.h"
 #include "radio.h"
 #include "telemetry.h"
+#include "spotify.h"
 #include "vicesuite.h"
 
 #include <MinHook.h>
@@ -147,6 +148,7 @@ bool g_wndProcInstalled = false;
 // Dash state (render thread only)
 VehicleFeed g_feed;
 DashView g_dash;
+CarSync g_carSync;
 LARGE_INTEGER g_qpcFreq{};
 LARGE_INTEGER g_lastQpc{};
 
@@ -253,6 +255,13 @@ void PollHotkeys() {
     const HWND fg = GetForegroundWindow();
     const bool isGameFocused = (fg == g_gameHwnd) || (GetAncestor(g_gameHwnd, GA_ROOT) == fg);
     radio::SetFocusPaused(g_config.pauseOnFocusLoss && !isGameFocused);
+    const bool spotifyOn = radio::SpotifySelected();
+    spotify::SetCabinEq(g_config.spotifyCabinEq && spotifyOn);
+    switch (g_carSync.Update(g_config.spotifyCarSync, spotifyOn, g_feed.InVehicle(), isGameFocused)) {
+        case CarSync::Action::Resume: spotify::Resume(); break;
+        case CarSync::Action::Pause: spotify::Pause(); break;
+        default: break;
+    }
     if (!isGameFocused) {
         g_hotkeyState = {};
         input::TakeWheelNotches();
@@ -276,8 +285,14 @@ void PollHotkeys() {
 
     bool changed = false;
     const int wheel = input::TakeWheelNotches();
-    int step = (Pressed(vicesuite::RawKeyDown(VK_OEM_6), k.next) ? 1 : 0) -
-               (Pressed(vicesuite::RawKeyDown(VK_OEM_4), k.prev) ? 1 : 0) - wheel;  // wheel down = next station
+    const int keyStep = (Pressed(vicesuite::RawKeyDown(VK_OEM_6), k.next) ? 1 : 0) -
+                        (Pressed(vicesuite::RawKeyDown(VK_OEM_4), k.prev) ? 1 : 0);
+    int step = -wheel;  // wheel down = next station
+    if (keyStep != 0 && spotifyOn && !vicesuite::RawKeyDown(VK_SHIFT)) {
+        keyStep > 0 ? spotify::Next() : spotify::Previous();  // [ ] skip tracks; Shift+[ ] or the wheel change station
+    } else {
+        step += keyStep;
+    }
     if (step != 0) {
         radio::Step(step);
         changed = true;
@@ -314,6 +329,7 @@ void StepDash() {
     dt = std::clamp(dt, 0.0f, 0.1f);  // a hitch or a pause never teleports the demo car
     g_dash.sample = g_feed.Step(dt);
     g_dash.live = g_feed.Live();
+    g_dash.feed = g_feed.State();
     g_dash.now = static_cast<double>(now.QuadPart) / static_cast<double>(g_qpcFreq.QuadPart);
     g_dash.timer.Update(g_dash.sample.speedKmh, g_dash.now, LaunchTargetKmh(g_config.units == Units::Mph));
 }
@@ -770,6 +786,7 @@ void Install(HMODULE hModule) {
     GetIniWriteTime(g_lastIniWriteTime);
     g_lastIniCheckTick = GetTickCount64();
     QueryPerformanceFrequency(&g_qpcFreq);
+    spotify::Start();
     radio::Start(g_iniPath.parent_path(), g_config.volume, g_config.muted, g_config.station, g_config.autoplay);
     ApplyConfig();
 
@@ -813,6 +830,7 @@ void ShutdownForProcessExit() {
     // objects here (the OS reclaims them); just stop the hooks.
     g_shuttingDown.store(true, std::memory_order_release);
     radio::ShutdownForProcessExit();
+    spotify::ShutdownForProcessExit();
     if (g_hooksInstalled.exchange(false, std::memory_order_acq_rel)) {
         MH_DisableHook(MH_ALL_HOOKS);
     }

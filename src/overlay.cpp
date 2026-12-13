@@ -90,13 +90,17 @@ constexpr ImGuiWindowFlags kPanelFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWind
                                          ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
                                          ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoInputs;
 
-// A [ LABEL ] pill whose right edge is at rightX, vertically centred on cy.
-void Pill(const Panel& p, float rightX, float cy, const char* label, ImU32 col) {
+float PillWidth(const Panel& p, const char* label) {
+    return TextSize(g_fontBold, p.S(12.5f), label).x + p.S(14.0f);
+}
+
+// A [ LABEL ] pill whose right edge is at rightX, vertically centred on cy. fill 0 = a tint of col.
+void Pill(const Panel& p, float rightX, float cy, const char* label, ImU32 col, ImU32 fill = 0) {
     const float fs = p.S(12.5f);
     const ImVec2 ts = TextSize(g_fontBold, fs, label);
     const ImVec2 mn(rightX - ts.x - p.S(14.0f), cy - ts.y * 0.5f - p.S(3.0f));
     const ImVec2 mx(rightX, cy + ts.y * 0.5f + p.S(3.0f));
-    p.dl->AddRectFilled(mn, mx, (col & 0x00FFFFFF) | (48u << IM_COL32_A_SHIFT), p.S(3.0f));
+    p.dl->AddRectFilled(mn, mx, fill ? fill : (col & 0x00FFFFFF) | (48u << IM_COL32_A_SHIFT), p.S(3.0f));
     p.dl->AddRect(mn, mx, col, p.S(3.0f), 0, p.S(1.0f));
     p.dl->AddText(g_fontBold, fs, ImVec2(mn.x + p.S(7.0f), mn.y + p.S(3.0f)), col, label);
 }
@@ -173,20 +177,39 @@ void EndPanel(const Panel& p, const char* legend) {
 
 constexpr float kDashW = 372.0f;
 constexpr float kDashBody = 112.0f;
+constexpr float kDashSpotifyRow = 18.0f;  // small: the dash grows upward toward other mods' panels
+constexpr ImU32 kColSpotifyFill = IM_COL32(255, 42, 133, 80);  // magenta under a sky label: the [ SPOTIFY ] pill
 constexpr float kRadioW = 404.0f;
 constexpr float kRadioBody = 118.0f;
 constexpr float kFooterH = 36.0f;
 
-void RenderDash(const DashView& d, const Config& cfg, float uiScale) {
+struct FeedBadge {
+    const char* text;
+    ImU32 col;
+};
+
+FeedBadge DashBadge(FeedState s) {
+    switch (s) {
+        case FeedState::Live: return { "[ LIVE ]", kColSky };
+        case FeedState::OnFoot: return { "[ ON FOOT ]", kColLavender };
+        case FeedState::NoSignal: return { "[ NO SIGNAL ]", kColCrimson };
+        case FeedState::Demo:
+        default: return { "[ DEMO ]", kColGold };
+    }
+}
+
+void RenderDash(const DashView& d, const radio::Status& r, const Config& cfg, float uiScale) {
     Panel p{};
-    if (!BeginPanel("##ViceDriveDash", "VICEDRIVE", "// DIGITAL DASH", kDashW, kDashBody,
+    const bool spotifyRow = r.isSpotify && r.state != radio::State::Off;
+    if (!BeginPanel("##ViceDriveDash", "VICEDRIVE", "// DIGITAL DASH", kDashW, kDashBody + (spotifyRow ? kDashSpotifyRow : 0.0f),
                     kFooterH, uiScale, cfg.opacity, p)) {
         EndPanel(p, nullptr);
         return;
     }
     ImDrawList* dl = p.dl;
     const bool mph = cfg.units == Units::Mph;
-    Pill(p, p.x1, p.pos.y + p.S(13.0f), d.live ? "[ LIVE ]" : "[ DEMO ]", d.live ? kColSky : kColGold);
+    const FeedBadge fb = DashBadge(d.feed);
+    Pill(p, p.x1, p.pos.y + p.S(13.0f), fb.text, fb.col);
 
     // G meter on the right, spanning the speed row and the RPM bar.
     const float gr = p.S(31.0f);
@@ -294,6 +317,19 @@ void RenderDash(const DashView& d, const Config& cfg, float uiScale) {
         dl->AddText(g_fontRegular, fs, ImVec2(barX1 - TextSize(g_fontRegular, fs, best).x, ty), kColGold, best);
     }
 
+    // Spotify: what the car radio is playing, under the timer.
+    if (spotifyRow) {
+        const float ry = p.bodyTop + p.S(kDashBody - 4.0f);
+        const char* tag = "[ SPOTIFY ]";
+        const float pw = PillWidth(p, tag);
+        Pill(p, p.x0 + pw, ry + p.S(8.0f), tag, kColSky, kColSpotifyFill);
+        const bool err = r.state == radio::State::Error;
+        const float ts = p.S(14.0f);
+        const std::string text = Ellipsize(g_fontRegular, ts, p.x1 - p.x0 - pw - p.S(10.0f), err ? r.error : r.title);
+        dl->AddText(g_fontRegular, ts, ImVec2(p.x0 + pw + p.S(10.0f), ry + p.S(8.0f) - TextSize(g_fontRegular, ts, "A").y * 0.5f),
+                    err ? kColGold : r.state == radio::State::Paused ? kColLavender : kColTitleWhite, text.c_str());
+    }
+
     char legend[96];
     std::snprintf(legend, sizeof(legend), "[F%u] RADIO   [SHIFT+F%u] DASH", cfg.radioVk - VK_F1 + 1, cfg.radioVk - VK_F1 + 1);
     EndPanel(p, cfg.radioVk >= VK_F1 && cfg.radioVk <= VK_F24 ? legend : "[SHIFT+KEY] DASH");
@@ -302,9 +338,13 @@ void RenderDash(const DashView& d, const Config& cfg, float uiScale) {
 struct RadioBadge {
     const char* text;
     ImU32 col;
+    ImU32 fill = 0;
 };
 
 RadioBadge Badge(const radio::Status& r) {
+    if (r.isSpotify) {
+        return { "[ SPOTIFY ]", kColSky, kColSpotifyFill };
+    }
     switch (r.state) {
         case radio::State::Off: return { "[ OFF ]", kColLavender };
         case radio::State::Connecting: return { "[ TUNING ]", kColGold };
@@ -350,7 +390,7 @@ void RenderRadio(const radio::Status& r, const Config& cfg, float uiScale) {
     }
     ImDrawList* dl = p.dl;
     const RadioBadge b = Badge(r);
-    Pill(p, p.x1, p.pos.y + p.S(13.0f), b.text, b.col);
+    Pill(p, p.x1, p.pos.y + p.S(13.0f), b.text, b.col, b.fill);
     const float innerW = p.x1 - p.x0;
     StationLine(p, r, p.bodyTop + p.S(7.0f), innerW);
     TitleLine(p, r, p.bodyTop + p.S(29.0f), innerW);
@@ -387,7 +427,8 @@ void RenderRadio(const radio::Status& r, const Config& cfg, float uiScale) {
     dl->AddCircleFilled(ImVec2(kx, vy), p.S(6.0f), r.muted ? kColLavender : kColTitleWhite, 16);
     dl->AddCircle(ImVec2(kx, vy), p.S(6.0f), kColSky, 16, p.S(1.2f));
 
-    EndPanel(p, "[ ] STATION  , . VOL  \\ MUTE  ' POWER  F8 CLOSE");
+    EndPanel(p, r.isSpotify ? "[ ] TRACK  SHIFT+[ ] STATION  ' POWER  F8 CLOSE"
+                            : "[ ] STATION  , . VOL  \\ MUTE  ' POWER  F8 CLOSE");
 }
 
 void RenderBanner(const radio::Status& r, const Config& cfg, float uiScale) {
@@ -397,7 +438,7 @@ void RenderBanner(const radio::Status& r, const Config& cfg, float uiScale) {
         return;
     }
     const RadioBadge b = Badge(r);
-    Pill(p, p.x1, p.pos.y + p.S(13.0f), b.text, b.col);
+    Pill(p, p.x1, p.pos.y + p.S(13.0f), b.text, b.col, b.fill);
     StationLine(p, r, p.bodyTop + p.S(6.0f), p.x1 - p.x0);
     TitleLine(p, r, p.bodyTop + p.S(27.0f), p.x1 - p.x0);
     EndPanel(p, nullptr);
@@ -452,7 +493,7 @@ void RenderOverlay(const DashView& dash, const radio::Status& radio, bool radioO
     float x = margin;
     if (config.showDash) {
         ImGui::SetNextWindowPos(ImVec2(x, bottom), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
-        RenderDash(dash, config, uiScale);
+        RenderDash(dash, radio, config, uiScale);
         x += (kDashW + 12.0f) * uiScale;
     }
     const bool bannerDue = radio.state != radio::State::Off && radio.changeTick != 0 &&

@@ -44,4 +44,32 @@ constexpr size_t kBands = 16;
 // -60..0 dBFS to 0..1.
 std::array<float, kBands> ComputeBands(const float* mono, float sampleRate);
 
+// "Artist <em dash> Track Title" (UTF-8 em dash), trimmed; either part alone when the other is empty.
+std::string FormatTrack(std::string_view artist, std::string_view title);
+
+// Spotify car sync: edge-triggered, so it only ever pauses what it resumed and never fights the user
+// between edges. Active = sync on, the Spotify station selected, in a vehicle and the game focused.
+class CarSync {
+public:
+    enum class Action { None, Resume, Pause };
+    Action Update(bool enabled, bool spotifySelected, bool inVehicle, bool focused);
+
+private:
+    bool active_ = false;
+};
+
+// RBJ biquad low-pass (Q = 0.707), one per channel. Cabin EQ adds gain * LowPass(x) on top of the
+// direct signal, which is a low shelf: Spotify's own output can't be muted without silencing the capture.
+struct LowPass {
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+    float z1 = 0.0f, z2 = 0.0f;
+    void Set(float cutoffHz, float sampleRate);
+    float Process(float x) {
+        const float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
 } // namespace vd

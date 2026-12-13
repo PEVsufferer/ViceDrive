@@ -20,6 +20,7 @@ struct Status {
     std::string title;       // track title, or the genre for streams
     std::string error;
     bool isStream = true;
+    bool isSpotify = false;  // the Spotify source: it plays itself, the radio shows and steers it
     bool muted = false;
     float volume = 0.6f;
     int index = 0;
@@ -28,7 +29,8 @@ struct Status {
     std::array<float, kBands> bands{};
 };
 
-/// Loads stations.json (writing the presets if missing) and playlists/ from dataDir and starts the thread.
+/// Loads stations.json (writing the presets if missing) and playlists/ from dataDir, adds the Spotify
+/// source last (so saved station indices keep their meaning) and starts the thread.
 void Start(const std::filesystem::path& dataDir, float volume, bool muted, int index, bool autoplay);
 
 void SetPower(bool on);
@@ -37,6 +39,7 @@ void Step(int dir);              // previous / next source (powers on)
 void SetVolume(float volume);    // 0..1
 void ToggleMute();
 void SetFocusPaused(bool paused);
+bool SpotifySelected();          // powered on with the Spotify source tuned
 Status Snapshot();
 
 /// Process exit only: stops output, never waits.
