@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.1
+- Installing and restoring the shared script-tick hook now holds the `Local\ViceSuite_ScriptHook_Lock` mutex (bounded wait), so VImenu, ViceCam and ViceDrive never patch the hook at the same time, whatever order they load in.
+
 ## v1.2.0
 - Automatic live telemetry in the supported game build, with no INI setup and no other plugin. ViceDrive finds the launcher-mapped game image by its PE fingerprint (ASLR-safe), builds the native table and hooks the script tick, chaining with VImenu or ViceCam. It then reads in-vehicle state, speed and lateral G through script natives.
 - `demo_mode=auto` order: your `vehicle_ptr_chain` / `pattern`, then the native bridge, then the demo drive (outside the game only; in the game the badge waits on `NO SIGNAL`).
