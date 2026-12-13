@@ -35,6 +35,33 @@
 namespace vd::rage {
 namespace {
 
+// Serializes patching of the shared script-tick prologue across VImenu, ViceCam and ViceDrive in one process.
+class ScriptHookLock {
+public:
+    explicit ScriptHookLock(DWORD timeoutMs) noexcept
+        : mutex_(CreateMutexW(nullptr, FALSE, L"Local\\ViceSuite_ScriptHook_Lock")) {
+        if (mutex_ != nullptr) {
+            const DWORD r = WaitForSingleObject(mutex_, timeoutMs);
+            owned_ = (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED);
+        }
+    }
+    ~ScriptHookLock() {
+        if (owned_) {
+            ReleaseMutex(mutex_);
+        }
+        if (mutex_ != nullptr) {
+            CloseHandle(mutex_);
+        }
+    }
+    ScriptHookLock(const ScriptHookLock&) = delete;
+    ScriptHookLock& operator=(const ScriptHookLock&) = delete;
+    bool Owned() const noexcept { return owned_; }
+
+private:
+    HANDLE mutex_ = nullptr;
+    bool owned_ = false;
+};
+
 constexpr uintptr_t kMaxUserAddress = 0x00007FFFFFFEFFFFull;
 constexpr DWORD kReadProtectMask =
     PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
@@ -1000,15 +1027,10 @@ void BootstrapWorker() {
             g_bridge.totalTicks.store(0u, std::memory_order_relaxed);
             g_bridge.richScriptLocked.store(false, std::memory_order_relaxed);
 
-            // shortcut: VImenu / ViceCam patch this prologue too, with no shared lock; their workers find the
-            // image at about the same time, so hook ~2 s later and chain onto theirs. Upgrade to a named
-            // per-process mutex once all three take it.
-            for (int i = 0; i < 40 && !g_bridge.shuttingDown.load(std::memory_order_acquire); ++i) {
-                Sleep(50);
-            }
-
             void* targetAddr = reinterpret_cast<void*>(static_cast<uintptr_t>(imageBase + kScriptTickRva));
             std::string hookErr;
+            // A peer plugin may be mid-patch; on timeout install anyway, as before the lock existed.
+            const ScriptHookLock hookLock(2000u);
             if (!g_bridge.scriptHook.Install(
                     targetAddr,
                     reinterpret_cast<void*>(&ScriptTickDetour),
@@ -1226,6 +1248,7 @@ RuntimeStatus GetStatus() {
 void ShutdownForProcessExit() noexcept {
     g_bridge.shuttingDown.store(true, std::memory_order_release);
     g_bridge.active.store(false, std::memory_order_release);
+    const ScriptHookLock hookLock(500u);
     g_bridge.scriptHook.RestoreBytesForProcessExit();
 }
 
