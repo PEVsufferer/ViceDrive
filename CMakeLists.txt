@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
 
-project(ViceDrive VERSION 1.2.1 LANGUAGES C CXX)
+project(ViceDrive VERSION 1.2.2 LANGUAGES C CXX)
 
 # One version source: project(VERSION) (+ prerelease suffix) -> build/gen/version.h, used by code, version.rc and packaging.
 set(VICEDRIVE_VERSION_SUFFIX "")

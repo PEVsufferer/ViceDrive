@@ -153,23 +153,18 @@ ctest --test-dir build -C Release --output-on-failure
 
 The plugin is written to `build\Release\ViceDrive.asi` and the release zip to `dist\`. The tests cover the INI, `stations.json`, playlists, the launch timer, pattern scanning and the spectrum.
 
-### Verifying a download
+## Security & Verification
 
-Every release includes `SHA256SUMS.txt`. Compare it with:
+- **Single-player design (offline by default):** only the opt-in car radio goes online, and only to the stream URLs in your `stations.json` via Windows Media Foundation; with the radio off, no connection is made and no telemetry is sent. Do not use ViceDrive in online games with anti-cheat software.
+- **Local writes only:** settings and stations are written to `%LOCALAPPDATA%\ViceSuite\ViceDrive\`.
+- **Stations:** preset entries link to [Nightride FM](https://nightride.fm) streams; ViceDrive ships no audio.
+- **License & upstream dependencies:** Licensed under **GPL-3.0-or-later** (see [LICENSE](LICENSE)). MinHook and Dear ImGui are fetched unmodified by CMake `FetchContent`; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Verify downloads:** Antivirus tools can flag ASI plugins because they hook functions inside a game. Every release includes `SHA256SUMS.txt` and GitHub build-provenance attestations:
 
 ```powershell
 Get-FileHash .\ViceDrive-v<version>-win64.zip -Algorithm SHA256
+gh attestation verify .\ViceDrive-v<version>-win64.zip --owner PEVsufferer
 ```
-
-## Transparency & Security
-
-- **Network:** only the radio goes online, and only to the URLs in your `stations.json`, through Windows Media Foundation. Nothing else is sent. With the radio off, no connection is made.
-- **Local writes only:** settings and stations are written to `%LOCALAPPDATA%\ViceSuite\ViceDrive\`.
-- **Stations:** the presets are links to [Nightride FM](https://nightride.fm) streams. ViceDrive ships no audio.
-- **Upstream dependencies:** MinHook and Dear ImGui are fetched unmodified by CMake `FetchContent`. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- Antivirus tools can flag ASI plugins because they hook functions inside a game. Check the hash, or build it yourself.
-
-Do not use this in online games with anti-cheat. Anti-cheat systems can treat any plugin that hooks the game as a cheat.
 
 ## More DirectX 12 & .asi Tools by PEVsufferer
 
